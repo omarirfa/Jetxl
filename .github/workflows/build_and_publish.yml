@@ -12,7 +12,7 @@ jobs:
   # ---------------------------------------------------------------------------
   linux:
     name: Build Linux wheels
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build wheels
@@ -38,14 +38,14 @@ jobs:
       fail-fast: true
       matrix:
         os:
-          - windows-2025-vs2026  # x86_64
-          - macos-15             # arm64
-          - macos-26-intel       # x86_64
+          - windows-2025    # x86_64
+          - macos-26        # arm64
+          - macos-26-intel  # x86_64
         python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
         include:
-          - os: windows-2025-vs2026
+          - os: windows-2025
             target: x86_64
-          - os: macos-15
+          - os: macos-26
             target: aarch64
           - os: macos-26-intel
             target: x86_64
