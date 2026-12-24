@@ -1,0 +1,80 @@
+name: pr-checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }} / py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: "3.10" }
+          - { os: ubuntu-24.04, python: "3.15" }
+          - { os: windows-2025-vs2026, python: "3.15" }
+          - { os: macos-15, python: "3.15" }
+          - { os: macos-26-intel, python: "3.15" }
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      JETXL_FUZZ_SEED: "1234"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          activate-environment: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: py${{ matrix.python }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: uv pip install maturin pyarrow polars pandas openpyxl xmlschema
+      - run: maturin develop --release --locked
+      - run: cargo check --locked --features libdeflate
+      - name: Run tests
+        working-directory: tests
+        shell: bash
+        run: |
+          status=0
+          for t in test_*.py; do python "$t" || status=1; done
+          for f in fuzz_*.py; do python "$f" 150 || status=1; done
+          exit "$status"
+
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uvx --from actionlint-py==1.7.12.25 actionlint
+
+  all-checks:
+    name: All checks
+    if: always()
+    needs: [test, workflows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            [[ "$r" == success ]] || exit 1
+          done
